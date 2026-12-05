@@ -1,0 +1,8 @@
+target/
+.idea/
+*.iml
+.vscode/
+.mvn/
+!mvnw
+audit-fallback/
+*.log

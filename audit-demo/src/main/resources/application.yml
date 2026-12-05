@@ -1,0 +1,27 @@
+spring:
+  application:
+    name: audit-demo
+  kafka:
+    producer:
+      bootstrap-servers: kafka:9092
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      properties:
+        # тип события в заголовках сообщения: потребитель читает типизировано
+        spring.json.value.default.type: com.example.audit.AuditEvent
+        spring.json.add.type.headers: true
+        # идемпотентный продюсер: повторы не порождают дубликаты событий
+        enable.idempotence: true
+    consumer:
+      bootstrap-servers: kafka:9092
+
+audit:
+  application-name: audit-demo
+  kafka:
+    topic: audit-events
+    max-queue-size: 10000
+  fallback:
+    dir: /var/audit-fallback
+
+server:
+  port: 8080

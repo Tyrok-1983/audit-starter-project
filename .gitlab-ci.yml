@@ -1,0 +1,32 @@
+# Сборка в CI и локально — один путь: один и тот же multi-stage Dockerfile.
+# На шаред-раннерах gitlab.com docker-in-docker может быть ограничен — тогда
+# сборку и тесты запускаем локально, а CI оставляем для этапа сборки образа
+# (схема описана в README — это нормальная инженерная практика).
+
+stages:
+  - test
+  - image
+
+tests:
+  stage: test
+  image: docker:27
+  services:
+    - docker:27-dind
+  variables:
+    DOCKER_TLS_CERTDIR: ""
+  script:
+    - docker build --target test -t audit-starter-tests .
+  rules:
+    - if: $CI_COMMIT_BRANCH
+
+smoke-image:
+  stage: image
+  image: docker:27
+  services:
+    - docker:27-dind
+  variables:
+    DOCKER_TLS_CERTDIR: ""
+  script:
+    - docker build --target run -t $CI_REGISTRY_IMAGE/audit-demo:$CI_COMMIT_SHORT_SHA .
+  rules:
+    - if: $CI_COMMIT_BRANCH

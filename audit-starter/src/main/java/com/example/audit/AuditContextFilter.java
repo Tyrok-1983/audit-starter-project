@@ -14,7 +14,10 @@ import java.util.UUID;
  * Перехватывает HTTP-запрос и заполняет {@link AuditContext}:
  * user/tenant — из заголовков X-User и X-Tenant (в реальном приложении их кладёт
  * шлюз после аутентификации), traceId — из MDC, заголовка X-Trace-Id или генерируется.
- * Контекст гарантированно очищается в finally — утечки между запросами нет.
+ * Контекст и накопитель {@link AuditFields} гарантированно очищаются в finally —
+ * утечки между запросами нет: даже если событие так и не было опубликовано,
+ * параметры, добавленные через {@link AuditFields#addAdditionalParameter},
+ * не «залежатся» в потоке пула и не попадут в чужое событие.
  */
 public class AuditContextFilter extends OncePerRequestFilter {
 
@@ -39,6 +42,7 @@ public class AuditContextFilter extends OncePerRequestFilter {
             chain.doFilter(request, response);
         } finally {
             AuditContext.clear();
+            AuditFields.clear(); // запрос уносит накопитель за собой всегда
         }
     }
 

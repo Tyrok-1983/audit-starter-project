@@ -41,17 +41,13 @@ docker compose up --build
 
 ```bash
 # создать заказ — событие аудита уйдёт в Kafka (консьюмер демо залогирует его в stdout)
-curl -X POST localhost:8080/api/orders \
-  -H "Content-Type: application/json" \
-  -H "X-User: alice" -H "X-Tenant: acme" \
-  -d '{"amount": 100}'
+curl.exe -X POST localhost:8080/api/orders -H "Content-Type: application/json" -H "X-User: alice" -H "X-Tenant: acme" -d '{\"amount\": 100}'
+
 # -> {"orderId":"O-..."} и в логах: AUDIT [ORDER_CREATED] user=alice tenant=acme trace=...
 
 # падающий запрос: клиент получает 400, а событие FAILURE всё равно уходит в Kafka —
 # в details имя метода и текст ошибки; смотрите лог консьюмера демо
-curl -X POST localhost:8080/api/orders \
-  -H "Content-Type: application/json" -H "X-User: alice" \
-  -d '{"amount": -5}'
+curl.exe -X POST localhost:8080/api/orders -H "Content-Type: application/json" -H "X-User: alice" -H "X-Tenant: acme" -d '{\"amount\": -5}'
 # -> {"error":"amount must be positive"}
 # и в логах: AUDIT [ORDER_CREATED] ... status=FAILURE details={method=create(..), error=IllegalArgumentException: amount must be positive}
 ```
@@ -106,7 +102,12 @@ ResponseEntity<Map<String, Object>> create(@RequestBody Order order) {
 - `null`-значения и пустые ключи молча пропускаются;
 - хранилище привязано к потоку (ThreadLocal) — как и `AuditContext`, не переносится в `@Async`/`CompletableFuture`;
 - аспект чистит накопитель до и после аудируемого вызова — параметры не «перетекают» между вызовами одного потока,
-  в том числе при `recordSuccess = false` и при сбое транспорта.
+  в том числе при `recordSuccess = false` и при сбое транспорта;
+- `AuditContextFilter` очищает накопитель в `finally` **в конце любого HTTP-запроса** — даже если событие
+  так и не было опубликовано. Параметры, добавленные вне `@Audited`, не «залежатся» в потоке пула Tomcat
+  и не попадут в чужое событие;
+- граница гарантии: в не-HTTP потоках без аспекта (например, `@Scheduled`) очистка — на совести вызывающего
+  кода (публикуйте событие или вызывайте clear в том же потоке). Подробности — в javadoc `AuditFields`.
 
 Не называйте параметры именами служебных полей details (`method`, `error`) — они перекроют их.
 

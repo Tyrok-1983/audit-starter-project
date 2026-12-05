@@ -22,6 +22,7 @@ class AuditContextFilterTest {
     @AfterEach
     void cleanup() {
         AuditContext.clear();
+        AuditFields.clear();
     }
 
     @Test
@@ -41,6 +42,43 @@ class AuditContextFilterTest {
         assertThat(inside.get().traceId()).isEqualTo("trace-42");
         // после обработки контекст очищен — нет утечки между запросами
         assertThat(AuditContext.get()).isEqualTo(AuditContext.Context.UNKNOWN);
+    }
+
+    @Test
+    void auditFieldsClearedEvenWithoutEventPublished() throws ServletException, IOException {
+        // параметр добавлен в середине запроса, но событие так и не опубликовалось —
+        // фильтр обязан унести накопитель за собой, иначе он «зависнет» в потоке пула
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        new AuditContextFilter().doFilter(request, response,
+                (req, res) -> AuditFields.addAdditionalParameter("orderId", "O-777"));
+
+        assertThat(AuditFields.isEmpty()).isTrue();
+    }
+
+    @Test
+    void staleAuditFieldsDoNotReachNextDirectRecordOnSameThread()
+            throws ServletException, IOException {
+        // сценарий-ловушка: запрос добавил параметр без публикации, затем на том же
+        // потоке пула другой код пишет событие прямым record(...) — чужих ключей там быть не должно
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        new AuditContextFilter().doFilter(request, response,
+                (req, res) -> AuditFields.addAdditionalParameter("staleKey", "stale-value"));
+
+        AuditEventPublisher publisher = org.mockito.Mockito.mock(AuditEventPublisher.class);
+        AuditRecorder recorder = new AuditRecorder(publisher, new AuditProperties());
+
+        recorder.record("EV", "res", "CALL", "SUCCESS", java.util.Map.of("realKey", "real-value"));
+
+        org.mockito.ArgumentCaptor<AuditEvent> captor =
+                org.mockito.ArgumentCaptor.forClass(AuditEvent.class);
+        org.mockito.Mockito.verify(publisher).publish(captor.capture());
+        assertThat(captor.getValue().getDetails())
+                .containsEntry("realKey", "real-value")
+                .doesNotContainKey("staleKey");
     }
 
     @Test

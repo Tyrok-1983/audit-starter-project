@@ -34,6 +34,13 @@
             <optional>true</optional>
         </dependency>
 
+        <!-- micrometer optional: метрики аудита, если registry в контексте (actuator); иначе no-op -->
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-core</artifactId>
+            <optional>true</optional>
+        </dependency>
+
         <!-- spring-web optional: нужен только для фильтра контекста в servlet-приложениях -->
         <dependency>
             <groupId>org.springframework</groupId>

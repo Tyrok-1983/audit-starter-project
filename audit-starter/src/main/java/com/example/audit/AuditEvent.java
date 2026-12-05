@@ -2,6 +2,7 @@ package com.example.audit;
 
 import lombok.Builder;
 import lombok.Value;
+import lombok.extern.jackson.Jacksonized;
 
 import java.time.Instant;
 import java.util.Map;
@@ -13,6 +14,7 @@ import java.util.UUID;
  * целостная структура (пустые значения допускаются только там, где контекст не был доступен).
  */
 @Value
+@Jacksonized
 @Builder(toBuilder = true)
 public class AuditEvent {
 

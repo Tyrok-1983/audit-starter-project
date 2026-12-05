@@ -52,6 +52,57 @@ curl.exe -X POST localhost:8080/api/orders -H "Content-Type: application/json" -
 # и в логах: AUDIT [ORDER_CREATED] ... status=FAILURE details={method=create(..), error=IllegalArgumentException: amount must be positive}
 ```
 
+## Промышленный контур: ротация fallback, restore и метрики
+
+Пункт 1–4 пром-чеклиста закрыты в v13.
+
+### Ротация fallback-файла
+
+Активный файл `audit-fallback.jsonl` ограничен по размеру: при превышении
+`audit.fallback.max-file-size-bytes` (по умолчанию 10 МБ) он переименовывается
+в `audit-fallback-<метка-времени>.jsonl`, старейшие ротированные файлы удаляются
+сверх `audit.fallback.max-rotated-files` (по умолчанию 5). Диск не переполняется,
+хранение ограничено объёмом ~ (N+1) × размер лимита.
+
+### Retry-запись и потеря только по факту неудачи
+
+Неудачная запись в файл повторяется `audit.fallback.write-retries` раз (по умолчанию 2)
+с паузой 50 мс. Если не удалось и после повторов — событие считается потерянным:
+счётчик `lostCount()` и метрика `audit.lost` это покажут.
+
+### Restore: возврат событий в Kafka после восстановления брокера
+
+Пока Kafka недоступна, события копятся в fallback. Как только транспорт ожил,
+фоновый поток `FallbackRestorer` раз в `audit.restore.interval-ms` (по умолчанию 30 с)
+забирает до `audit.restore.batch-limit` событий из файла, отправляет их в брокер
+и удаляет из fallback **только после подтверждения доставки** — недоставленные
+остаются на следующий цикл. Повторов в брокере не будет, потерь тоже.
+Выключается через `audit.restore.enabled=false`.
+
+#### Классп guarding метрик
+
+Метрики работают, только если в приложении есть Micrometer (`spring-boot-starter-actuator` или `micrometer-core`). Если Micrometer нет — стартер заведёт `NoopAuditMetrics` и будет вести себя так же, просто без счётчиков. Типы Micrometer не просачиваются в общую конфигурацию: реализация с `MeterRegistry` загружается только в вложенной конфигурации с проверкой по имени класса — приложение без actuator стартует без ошибок.
+
+## Метрики (Micrometer)
+
+Если в приложении есть `MeterRegistry` (например, подключен actuator), стартер пишет:
+- `audit.published{status=SUCCESS|FAILURE}` — события, дошедшие до брокера;
+- `audit.fallback.written{reason=...}` — события в fallback-файле;
+- `audit.restored` — события, возвращённые из fallback в Kafka;
+- `audit.lost{reason=...}` — потерянные события (даже fallback не принял).
+
+Тег `reason` нормализован в ограниченный набор (`buffer-full`, `executor-rejected`,
+`kafka-unavailable`, `shutdown`, `io-error`, `transport-error`, `unknown`) —
+произвольный текст ошибки не попадает в теги, кардинальность метрик ограничена.
+Без Micrometer на classpath всё работает так же, просто без метрик.
+
+### Graceful shutdown
+
+При остановке приложения паблишер ждёт завершения отправок в полёте
+до `audit.kafka.drain-timeout-ms` (по умолчанию 5 с), после чего события,
+не отправленные брокеру, уходят в fallback. Пост-шатдаун-публикации также
+безопасны: они уходят в fallback с причиной `shutdown`, а не в исключение.
+
 ## Подключение стартера в своё приложение
 
 ```xml
